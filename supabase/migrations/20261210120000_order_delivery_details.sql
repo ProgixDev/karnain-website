@@ -23,3 +23,10 @@ alter table public.orders
 create index if not exists orders_unnotified_idx
   on public.orders (created_at)
   where status = 'paid' and (merchant_notified_at is null or customer_notified_at is null);
+
+-- Orders paid before tracking existed were already handled by hand; mark them as notified so the
+-- retry job does not email those buyers weeks later.
+update public.orders
+set merchant_notified_at = coalesce(merchant_notified_at, now()),
+    customer_notified_at = coalesce(customer_notified_at, now())
+where status in ('paid', 'fulfilled') and created_at < '2026-12-10';
