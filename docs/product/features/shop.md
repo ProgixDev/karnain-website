@@ -125,6 +125,23 @@ WhatsApp, no customer login.
   payment leaves the bag intact so the buyer can retry. The mapping lives in `core/stripe/outcome`
   (no `server-only`, so it is unit-tested) and fails closed on anything unrecognised.
 
+- 2026-12-10: **Checkout now collects the delivery address and a phone number.** Until now
+  Stripe was asked for neither, so a paid order held only a name and an email and could not be
+  shipped from the back office (found when the client could not find where to send the
+  2026-12-05 order). `shipping_address_collection` (list in `core/stripe/delivery.ts`) and
+  `phone_number_collection` are set on the Session; the webhook copies them onto `orders`
+  (migration `20261210120000_order_delivery_details.sql`) and the admin shows them.
+- 2026-12-10: **the buyer now gets a confirmation email**, and every paid order records whether
+  each email went out (`merchant_notified_at`, `customer_notified_at`, `notify_error`). The admin
+  flags unsent emails and has a "Renvoyer les e-mails" button; a daily Vercel cron retries recent
+  ones (`/api/cron/order-notifications`, needs `CRON_SECRET`). Sends are idempotent per email.
+  Root cause of the silent month: the `mail.karnain.fr` certificate at o2switch expired on
+  2026-11-27 (AutoSSL cannot validate `karnain.fr` since it moved to Vercel), so Nodemailer's TLS
+  check refused the connection and the only trace was a log kept one hour. Fix the certificate or
+  use the provider host (`solde.o2switch.net`) as `SMTP_HOST`; never disable TLS verification.
+- 2026-12-10: the code tolerates running before the migration (falls back to the old columns),
+  but address, phone and email tracking only work once it is applied.
+
 ## CUJs covered
 
 - CUJ-B — Explore a fragrance, fill the bag ([critical-user-journeys.md](../critical-user-journeys.md))

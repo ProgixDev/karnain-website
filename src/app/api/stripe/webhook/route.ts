@@ -1,9 +1,10 @@
 import { after, NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { getStripeCredentials } from "@/core/stripe/credentials";
+import { buyerFromSession, deliveryFromSession, hasDelivery } from "@/core/stripe/delivery";
 import { getStripe } from "@/core/stripe/server";
 import { getServiceClient, hasServiceRole } from "@/core/supabase/service";
-import { sendOrderPaidNotification } from "@/features/admin";
+import { sendOrderNotifications } from "@/features/admin";
 
 /**
  * Stripe webhook — moves an order's status as its Session resolves. Verifies the signature
@@ -41,10 +42,26 @@ export async function POST(request: Request) {
   if (!orderId) return NextResponse.json({ received: true });
 
   const supabase = getServiceClient();
-  const buyer = {
-    email: session.customer_details?.email ?? "",
-    customer_name: session.customer_details?.name ?? "",
-  };
+  const buyer = buyerFromSession(session);
+  const delivery = deliveryFromSession(session);
+
+  /**
+   * Records who paid and where the bottle goes. The delivery columns arrive with the 2026-12-10
+   * migration; if this code runs before the migration, the combined write fails, so the buyer's
+   * name and email are written on their own rather than lost with it. Payment status never
+   * depends on this succeeding.
+   */
+  async function recordBuyer(): Promise<void> {
+    if (hasDelivery(delivery)) {
+      const { error } = await supabase
+        .from("orders")
+        .update({ ...buyer, ...delivery })
+        .eq("id", orderId!);
+      if (!error) return;
+      console.error("[webhook] delivery details not saved:", error.message);
+    }
+    await supabase.from("orders").update(buyer).eq("id", orderId!);
+  }
 
   switch (event.type) {
     // `completed` does NOT mean paid. The account offers Klarna, iDEAL, Bancontact and BLIK, and
@@ -55,12 +72,12 @@ export async function POST(request: Request) {
     // recording either way: on an unpaid session they are how the order is identified while it
     // waits.
     case "checkout.session.completed":
-      await supabase.from("orders").update(buyer).eq("id", orderId);
+      await recordBuyer();
       if (session.payment_status === "paid") await markPaid(orderId);
       break;
 
     case "checkout.session.async_payment_succeeded":
-      await supabase.from("orders").update(buyer).eq("id", orderId);
+      await recordBuyer();
       await markPaid(orderId);
       break;
 
@@ -81,7 +98,7 @@ export async function POST(request: Request) {
 }
 
 /**
- * Moves an order to `paid` and notifies the shop — exactly once.
+ * Moves an order to `paid` and sends the shop's notification and the buyer's confirmation.
  *
  * The update is scoped to a `pending` row and asks for the changed row back, so a redelivered
  * event (Stripe retries, and `completed` can be followed by `async_payment_succeeded` for the same
@@ -102,7 +119,7 @@ async function markPaid(orderId: string): Promise<void> {
 
   if (data?.length) {
     after(async () => {
-      await sendOrderPaidNotification(orderId);
+      await sendOrderNotifications(orderId);
     });
   }
 }

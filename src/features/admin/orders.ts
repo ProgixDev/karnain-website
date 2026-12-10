@@ -19,6 +19,19 @@ export type Order = {
   totalEur: number;
   createdAt: string;
   items: OrderItem[];
+  phone: string | null;
+  shippingName: string | null;
+  shippingLine1: string | null;
+  shippingLine2: string | null;
+  shippingPostalCode: string | null;
+  shippingCity: string | null;
+  shippingState: string | null;
+  shippingCountry: string | null;
+  merchantNotifiedAt: string | null;
+  customerNotifiedAt: string | null;
+  notifyError: string | null;
+  /** False until the 2026-12-10 migration has run (the columns don't exist yet). */
+  tracksNotifications: boolean;
 };
 
 type OrderRow = {
@@ -29,10 +42,21 @@ type OrderRow = {
   total_eur: number;
   created_at: string;
   order_items: { slug: string; name: string; price_eur: number; quantity: number }[] | null;
+  phone?: string | null;
+  shipping_name?: string | null;
+  shipping_line1?: string | null;
+  shipping_line2?: string | null;
+  shipping_postal_code?: string | null;
+  shipping_city?: string | null;
+  shipping_state?: string | null;
+  shipping_country?: string | null;
+  merchant_notified_at?: string | null;
+  customer_notified_at?: string | null;
+  notify_error?: string | null;
 };
 
-const SELECT =
-  "id, status, email, customer_name, total_eur, created_at, order_items(slug, name, price_eur, quantity)";
+// `*` so the page keeps working whether or not the delivery/notification migration has run.
+const SELECT = "*, order_items(slug, name, price_eur, quantity)";
 
 const STATUSES: readonly OrderStatus[] = ["pending", "paid", "fulfilled", "cancelled"];
 
@@ -50,6 +74,18 @@ function mapOrder(row: OrderRow): Order {
       priceEur: item.price_eur,
       quantity: item.quantity,
     })),
+    phone: row.phone ?? null,
+    shippingName: row.shipping_name ?? null,
+    shippingLine1: row.shipping_line1 ?? null,
+    shippingLine2: row.shipping_line2 ?? null,
+    shippingPostalCode: row.shipping_postal_code ?? null,
+    shippingCity: row.shipping_city ?? null,
+    shippingState: row.shipping_state ?? null,
+    shippingCountry: row.shipping_country ?? null,
+    merchantNotifiedAt: row.merchant_notified_at ?? null,
+    customerNotifiedAt: row.customer_notified_at ?? null,
+    notifyError: row.notify_error ?? null,
+    tracksNotifications: "merchant_notified_at" in row,
   };
 }
 

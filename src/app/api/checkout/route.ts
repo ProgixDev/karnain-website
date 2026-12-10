@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { defaultLocale, isLocale, localizeHref } from "@/core/i18n";
 import { getStripeCredentials, isCheckoutLive } from "@/core/stripe/credentials";
+import { SHIPPING_COUNTRIES } from "@/core/stripe/delivery";
 import { checkoutReturnOrigin } from "@/core/stripe/return-url";
 import { getStripe } from "@/core/stripe/server";
 import { isSupabaseConfigured } from "@/core/supabase/config";
@@ -49,11 +50,21 @@ export async function POST(request: Request) {
   const totalEur = lines.reduce((sum, line) => sum + line.priceEur * line.quantity, 0);
   const supabase = getServiceClient();
 
-  const { data: order, error: orderError } = await supabase
+  // `locale` arrived with the 2026-12-10 migration. If the code is live before the migration has
+  // run, retry without it rather than refusing every checkout over a column the order can live
+  // without (the confirmation email then falls back to French).
+  let { data: order, error: orderError } = await supabase
     .from("orders")
-    .insert({ status: "pending", total_eur: totalEur })
+    .insert({ status: "pending", total_eur: totalEur, locale })
     .select("id")
     .single();
+  if (orderError) {
+    ({ data: order, error: orderError } = await supabase
+      .from("orders")
+      .insert({ status: "pending", total_eur: totalEur })
+      .select("id")
+      .single());
+  }
   if (orderError || !order) {
     return NextResponse.json({ error: "order-failed" }, { status: 500 });
   }
@@ -83,6 +94,11 @@ export async function POST(request: Request) {
       // spread. Disabled per Session rather than on the account, because the same account still
       // serves the live WooCommerce shop and must keep its own settings.
       adaptive_pricing: { enabled: false },
+      // A bottle has to reach someone: Stripe asks for the delivery address and a phone number for
+      // the courier, and the webhook copies both onto the order. Before this the shop recorded only
+      // a name and an email, so a paid order could not be shipped from the back office.
+      shipping_address_collection: { allowed_countries: [...SHIPPING_COUNTRIES] },
+      phone_number_collection: { enabled: true },
       line_items: lines.map((line) => ({
         quantity: line.quantity,
         price_data: {

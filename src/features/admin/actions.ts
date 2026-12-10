@@ -7,6 +7,7 @@ import { saveAppSettings } from "@/core/settings/server";
 import { isSupabaseConfigured } from "@/core/supabase/config";
 import { createSupabaseServerClient } from "@/core/supabase/server";
 import { getAdminClient } from "./auth";
+import { sendOrderNotifications } from "./order-notification";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
@@ -138,6 +139,29 @@ export async function updateOrderStatus(
   if (error) return { ok: false, error: error.message };
   revalidatePath("/admin/commandes");
   revalidatePath(`/admin/commandes/${parsed.data.id}`);
+  return { ok: true };
+}
+
+const resendInput = z.object({ id: z.string().uuid() });
+
+/**
+ * Sends whatever email a paid order still owes (shop and/or buyer). Already-sent emails are
+ * skipped by `sendOrderNotifications`, so pressing the button twice never double-mails.
+ */
+export async function resendOrderEmails(
+  _prev: ActionResult | null,
+  formData: FormData,
+): Promise<ActionResult> {
+  const supabase = await authedClient();
+  if (!supabase) return { ok: false, error: "Non autorisé." };
+  const parsed = resendInput.safeParse({ id: formData.get("id") });
+  if (!parsed.success) return { ok: false, error: "Commande invalide." };
+  const outcome = await sendOrderNotifications(parsed.data.id);
+  revalidatePath("/admin/commandes");
+  revalidatePath(`/admin/commandes/${parsed.data.id}`);
+  if (outcome.merchant === "failed" || outcome.customer === "failed") {
+    return { ok: false, error: "L’envoi a échoué. Le détail est affiché sur la commande." };
+  }
   return { ok: true };
 }
 
