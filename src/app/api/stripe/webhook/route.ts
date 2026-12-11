@@ -1,9 +1,10 @@
 import { after, NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { getStripeCredentials } from "@/core/stripe/credentials";
+import { buyerFromSession, deliveryFromSession, hasDelivery } from "@/core/stripe/delivery";
 import { getStripe } from "@/core/stripe/server";
 import { getServiceClient, hasServiceRole } from "@/core/supabase/service";
-import { sendOrderPaidNotification } from "@/features/admin";
+import { sendOrderNotifications } from "@/features/admin";
 
 /**
  * Stripe webhook — moves an order's status as its Session resolves. Verifies the signature
@@ -41,10 +42,44 @@ export async function POST(request: Request) {
   if (!orderId) return NextResponse.json({ received: true });
 
   const supabase = getServiceClient();
-  const buyer = {
-    email: session.customer_details?.email ?? "",
-    customer_name: session.customer_details?.name ?? "",
-  };
+  const buyer = buyerFromSession(session);
+  const delivery = deliveryFromSession(session);
+
+  /**
+   * Records who paid and where the bottle goes. Since the order page, the order row already holds
+   * what the buyer typed (email, name, phone, address), and that wins: Stripe's `name` is the
+   * cardholder, who may not be the recipient. So the session only fills what is still blank —
+   * which covers orders created before the order page, and the pre-migration fallback.
+   * Payment status never depends on this succeeding.
+   */
+  async function recordBuyer(): Promise<void> {
+    const { data: current, error: readError } = await supabase
+      .from("orders")
+      .select("email, customer_name, phone, shipping_line1")
+      .eq("id", orderId!)
+      .maybeSingle();
+    if (readError) {
+      // Pre-migration: `phone`/`shipping_line1` don't exist yet. Fall back to the buyer columns.
+      const { data: basic } = await supabase
+        .from("orders")
+        .select("email, customer_name")
+        .eq("id", orderId!)
+        .maybeSingle();
+      const patch = fillBlanks(basic ?? {}, buyer);
+      if (Object.keys(patch).length) await supabase.from("orders").update(patch).eq("id", orderId!);
+      return;
+    }
+    const patch: Record<string, string | null> = fillBlanks(current ?? {}, buyer);
+    if (!current?.phone && delivery.phone) patch.phone = delivery.phone;
+    if (!current?.shipping_line1 && hasDelivery(delivery)) {
+      for (const [key, value] of Object.entries(delivery)) {
+        if (key !== "phone") patch[key] = value;
+      }
+    }
+    if (!Object.keys(patch).length) return;
+    const { error } = await supabase.from("orders").update(patch).eq("id", orderId!);
+    if (error) console.error("[webhook] buyer details not saved:", error.message);
+  }
 
   switch (event.type) {
     // `completed` does NOT mean paid. The account offers Klarna, iDEAL, Bancontact and BLIK, and
@@ -55,12 +90,12 @@ export async function POST(request: Request) {
     // recording either way: on an unpaid session they are how the order is identified while it
     // waits.
     case "checkout.session.completed":
-      await supabase.from("orders").update(buyer).eq("id", orderId);
+      await recordBuyer();
       if (session.payment_status === "paid") await markPaid(orderId);
       break;
 
     case "checkout.session.async_payment_succeeded":
-      await supabase.from("orders").update(buyer).eq("id", orderId);
+      await recordBuyer();
       await markPaid(orderId);
       break;
 
@@ -81,7 +116,7 @@ export async function POST(request: Request) {
 }
 
 /**
- * Moves an order to `paid` and notifies the shop — exactly once.
+ * Moves an order to `paid` and sends the shop's notification and the buyer's confirmation.
  *
  * The update is scoped to a `pending` row and asks for the changed row back, so a redelivered
  * event (Stripe retries, and `completed` can be followed by `async_payment_succeeded` for the same
@@ -102,7 +137,19 @@ async function markPaid(orderId: string): Promise<void> {
 
   if (data?.length) {
     after(async () => {
-      await sendOrderPaidNotification(orderId);
+      await sendOrderNotifications(orderId);
     });
   }
+}
+
+/** The buyer fields from Stripe that the order doesn't already have. */
+function fillBlanks(
+  current: { email?: string | null; customer_name?: string | null },
+  buyer: { email: string; customer_name: string },
+): Record<string, string> {
+  const patch: Record<string, string> = {};
+  if (!current.email?.trim() && buyer.email) patch.email = buyer.email;
+  if (!current.customer_name?.trim() && buyer.customer_name)
+    patch.customer_name = buyer.customer_name;
+  return patch;
 }

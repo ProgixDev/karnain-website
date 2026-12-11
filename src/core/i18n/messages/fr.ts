@@ -150,6 +150,37 @@ export const fr = {
     checkoutSoon: "Le paiement en ligne arrive bientôt.",
   },
 
+  checkout: {
+    title: "Votre commande",
+    contact: "Vos coordonnées",
+    delivery: "Adresse de livraison",
+    email: "E-mail",
+    emailHint: "Votre confirmation de commande sera envoyée à cette adresse.",
+    firstName: "Prénom",
+    lastName: "Nom",
+    phone: "Téléphone",
+    phoneHint: "Pour le transporteur, en cas de besoin.",
+    line1: "Adresse",
+    line2: "Complément d’adresse (facultatif)",
+    postalCode: "Code postal",
+    city: "Ville",
+    country: "Pays",
+    summary: "Récapitulatif",
+    quantity: "Quantité",
+    subtotal: "Sous-total",
+    total: "Total",
+    pay: "Continuer vers le paiement",
+    paying: "Redirection vers le paiement…",
+    secure:
+      "Paiement sécurisé par Stripe. Carte bancaire, Apple Pay et autres moyens disponibles à l’étape suivante.",
+    back: "Retour au panier",
+    required: "Ce champ est requis.",
+    invalidEmail: "Saisissez une adresse e-mail valide, par exemple nom@exemple.fr.",
+    invalidPhone: "Saisissez un numéro de téléphone valide, par exemple +33 6 12 34 56 78.",
+    failed: "La commande n’a pas pu être créée. Rien n’a été débité. Réessayez dans un instant.",
+    unavailable: "Le paiement en ligne arrive bientôt.",
+  },
+
   orderConfirmation: {
     confirmed: {
       eyebrow: "Commande confirmée",
@@ -218,6 +249,7 @@ export const fr = {
     description:
       "Karnain, maison de parfum française. Des fragrances d’exception aux essences les plus nobles, composées à la française.",
     cartTitle: "Votre panier",
+    checkoutTitle: "Votre commande",
     thankYouTitle: "Merci",
   },
 

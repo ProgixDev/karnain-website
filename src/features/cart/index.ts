@@ -8,3 +8,12 @@ export { CheckoutButton } from "./components/checkout-button";
 export { ClearBag } from "./components/clear-bag";
 export { normaliseBagLines, type BagLine, type IncomingItem } from "./normalise-bag";
 export type { CartItemInput, CartLine } from "./types";
+export {
+  checkoutDetailsSchema,
+  checkoutFieldErrors,
+  orderColumnsFromDetails,
+  type CheckoutDetails,
+  type CheckoutDetailsInput,
+  type CheckoutField,
+} from "./checkout-details";
+export { CheckoutForm } from "./components/checkout-form";

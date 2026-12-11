@@ -6,7 +6,12 @@ import { checkoutReturnOrigin } from "@/core/stripe/return-url";
 import { getStripe } from "@/core/stripe/server";
 import { isSupabaseConfigured } from "@/core/supabase/config";
 import { getServiceClient, hasServiceRole } from "@/core/supabase/service";
-import { type IncomingItem, normaliseBagLines } from "@/features/cart";
+import {
+  checkoutDetailsSchema,
+  type IncomingItem,
+  normaliseBagLines,
+  orderColumnsFromDetails,
+} from "@/features/cart";
 import { getFragrances } from "@/features/catalog";
 
 /** Tells the bag whether online checkout is live, without exposing any secret. */
@@ -26,7 +31,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "not-configured" });
   }
 
-  let body: { items?: IncomingItem[]; locale?: unknown };
+  let body: { items?: IncomingItem[]; locale?: unknown; customer?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -41,6 +46,15 @@ export async function POST(request: Request) {
   const catalog = await getFragrances();
   const bySlug = new Map(catalog.map((fragrance) => [fragrance.slug, fragrance]));
 
+  // The order page collects who is buying and where it ships. Checked here again: the form's own
+  // validation is a convenience, this is the gate.
+  const parsedDetails = checkoutDetailsSchema.safeParse(body.customer);
+  if (!parsedDetails.success) {
+    return NextResponse.json({ error: "invalid-details" }, { status: 400 });
+  }
+  const details = parsedDetails.data;
+  const customer = orderColumnsFromDetails(details);
+
   const lines = normaliseBagLines(Array.isArray(body.items) ? body.items : [], bySlug);
   if (lines.length === 0) {
     return NextResponse.json({ error: "empty-cart" }, { status: 400 });
@@ -49,11 +63,28 @@ export async function POST(request: Request) {
   const totalEur = lines.reduce((sum, line) => sum + line.priceEur * line.quantity, 0);
   const supabase = getServiceClient();
 
-  const { data: order, error: orderError } = await supabase
+  // The delivery columns and `locale` arrived with the 2026-12-10 migration. If the code is live
+  // before the migration has run, retry with the original columns rather than refusing every
+  // checkout: the address and phone still reach Stripe below (`payment_intent_data.shipping`),
+  // so the shop can read them in the Stripe dashboard.
+  let { data: order, error: orderError } = await supabase
     .from("orders")
-    .insert({ status: "pending", total_eur: totalEur })
+    .insert({ status: "pending", total_eur: totalEur, locale, ...customer })
     .select("id")
     .single();
+  if (orderError) {
+    console.error("[checkout] full order insert failed, retrying:", orderError.message);
+    ({ data: order, error: orderError } = await supabase
+      .from("orders")
+      .insert({
+        status: "pending",
+        total_eur: totalEur,
+        email: customer.email,
+        customer_name: customer.customer_name,
+      })
+      .select("id")
+      .single());
+  }
   if (orderError || !order) {
     return NextResponse.json({ error: "order-failed" }, { status: 500 });
   }
@@ -83,6 +114,24 @@ export async function POST(request: Request) {
       // spread. Disabled per Session rather than on the account, because the same account still
       // serves the live WooCommerce shop and must keep its own settings.
       adaptive_pricing: { enabled: false },
+      // The buyer already gave their email, phone and delivery address on the order page, so
+      // Stripe doesn't ask again: the email is prefilled, and the address and phone ride on the
+      // payment so they also show on the payment in the Stripe dashboard.
+      customer_email: details.email,
+      payment_intent_data: {
+        shipping: {
+          name: customer.shipping_name,
+          phone: details.phone,
+          address: {
+            line1: details.line1,
+            line2: details.line2 || undefined,
+            postal_code: details.postalCode,
+            city: details.city,
+            country: details.country,
+          },
+        },
+        metadata: { order_id: order.id },
+      },
       line_items: lines.map((line) => ({
         quantity: line.quantity,
         price_data: {

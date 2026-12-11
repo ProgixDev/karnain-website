@@ -143,6 +143,38 @@ export const de: Dictionary = {
     checkoutSoon: "Die Online-Zahlung kommt bald.",
   },
 
+  checkout: {
+    title: "Ihre Bestellung",
+    contact: "Ihre Angaben",
+    delivery: "Lieferadresse",
+    email: "E-Mail",
+    emailHint: "Ihre Bestellbestätigung wird an diese Adresse gesendet.",
+    firstName: "Vorname",
+    lastName: "Nachname",
+    phone: "Telefon",
+    phoneHint: "Für den Zusteller, falls nötig.",
+    line1: "Adresse",
+    line2: "Adresszusatz (optional)",
+    postalCode: "Postleitzahl",
+    city: "Stadt",
+    country: "Land",
+    summary: "Übersicht",
+    quantity: "Menge",
+    subtotal: "Zwischensumme",
+    total: "Gesamt",
+    pay: "Weiter zur Zahlung",
+    paying: "Weiterleitung zur Zahlung…",
+    secure:
+      "Sichere Zahlung über Stripe. Karte, Apple Pay und weitere Methoden im nächsten Schritt.",
+    back: "Zurück zum Warenkorb",
+    required: "Dieses Feld ist erforderlich.",
+    invalidEmail: "Geben Sie eine gültige E-Mail-Adresse ein, zum Beispiel name@beispiel.de.",
+    invalidPhone: "Geben Sie eine gültige Telefonnummer ein, zum Beispiel +49 151 23456789.",
+    failed:
+      "Die Bestellung konnte nicht angelegt werden. Es wurde nichts abgebucht. Versuchen Sie es gleich noch einmal.",
+    unavailable: "Online-Zahlung folgt in Kürze.",
+  },
+
   orderConfirmation: {
     confirmed: {
       eyebrow: "Bestellung bestätigt",
@@ -211,6 +243,7 @@ export const de: Dictionary = {
     description:
       "Karnain, französisches Parfumhaus. Außergewöhnliche Düfte aus den edelsten Essenzen, komponiert auf französische Art.",
     cartTitle: "Ihr Warenkorb",
+    checkoutTitle: "Ihre Bestellung",
     thankYouTitle: "Danke",
   },
 

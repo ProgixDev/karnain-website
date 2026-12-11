@@ -52,15 +52,23 @@ export type MailMessage = {
   replyTo?: string;
 };
 
+export type MailResult = { ok: true } | { ok: false; error: string };
+
 /**
- * Sends a message, reporting success as a boolean rather than throwing.
+ * Sends a message, reporting the outcome rather than throwing.
  *
  * Callers are webhooks and background tasks where a failed notification must never fail the
  * operation it describes: an order is paid whether or not the shop manages to email about it, and
- * throwing here would make Stripe retry a payment it already processed.
+ * throwing here would make Stripe retry a payment it already processed. The error text is returned
+ * so the caller can record it on the order — a log line alone disappeared within the hour on this
+ * hosting plan, which is how a month of failed notifications went unnoticed.
+ *
+ * TLS certificates are verified (Nodemailer's default) and must stay verified: the SMTP password
+ * travels over that connection. If the mail host's certificate lapses, fix the certificate or
+ * point `SMTP_HOST` at the provider's own server name — never disable verification.
  */
-export async function sendMail(message: MailMessage): Promise<boolean> {
-  if (!isMailConfigured()) return false;
+export async function sendMail(message: MailMessage): Promise<MailResult> {
+  if (!isMailConfigured()) return { ok: false, error: "SMTP not configured" };
   try {
     await getTransporter().sendMail({
       from: smtp.from,
@@ -70,9 +78,12 @@ export async function sendMail(message: MailMessage): Promise<boolean> {
       html: message.html,
       replyTo: message.replyTo,
     });
-    return true;
+    return { ok: true };
   } catch (error) {
-    console.error("[mail] send failed:", error instanceof Error ? error.message : error);
-    return false;
+    const reason = error instanceof Error ? error.message : String(error);
+    console.error("[mail] send failed:", reason);
+    // A failed handshake can leave the pooled transport unusable; start fresh next time.
+    transporter = null;
+    return { ok: false, error: reason.slice(0, 500) };
   }
 }

@@ -9,8 +9,9 @@ A visitor opens a fragrance at `/parfums/<slug>`: an enlargeable gallery, the na
 collection, mood, description, scent notes, and price, with an “Ajouter au panier”
 button. Adding opens a bag drawer and updates a header bag count; the bag (drawer and the
 `/panier` page) shows lines, quantity controls, per-line removal, and a subtotal. The bag
-persists across reloads. From the bag, **Commander** runs Stripe Checkout when configured
-(otherwise it shows “paiement bientôt”); a paid order lands in the admin Orders back office. No
+persists across reloads. From the bag, **Passer la commande** opens the order page `/commande`
+(email, name, phone, delivery address, order summary), then Stripe Checkout for the payment only,
+when configured (otherwise it shows “paiement bientôt”); a paid order lands in the admin Orders back office. No
 WhatsApp, no customer login.
 
 ## How it works
@@ -124,6 +125,32 @@ WhatsApp, no customer login.
   a delayed method in flight says “en cours de validation”, never “paiement reçu”, and a failed
   payment leaves the bag intact so the buyer can retry. The mapping lives in `core/stripe/outcome`
   (no `server-only`, so it is unit-tested) and fails closed on anything unrecognised.
+
+- 2026-12-10: **Checkout now collects the delivery address and a phone number.** Until now
+  Stripe was asked for neither, so a paid order held only a name and an email and could not be
+  shipped from the back office (found when the client could not find where to send the
+  2026-12-05 order). `shipping_address_collection` (list in `core/stripe/delivery.ts`) and
+  `phone_number_collection` are set on the Session; the webhook copies them onto `orders`
+  (migration `20261210120000_order_delivery_details.sql`) and the admin shows them.
+- 2026-12-10: **the buyer now gets a confirmation email**, and every paid order records whether
+  each email went out (`merchant_notified_at`, `customer_notified_at`, `notify_error`). The admin
+  flags unsent emails and has a "Renvoyer les e-mails" button; a daily Vercel cron retries recent
+  ones (`/api/cron/order-notifications`, needs `CRON_SECRET`). Sends are idempotent per email.
+  Root cause of the silent month: the `mail.karnain.fr` certificate at o2switch expired on
+  2026-11-27 (AutoSSL cannot validate `karnain.fr` since it moved to Vercel), so Nodemailer's TLS
+  check refused the connection and the only trace was a log kept one hour. Fix the certificate or
+  use the provider host (`solde.o2switch.net`) as `SMTP_HOST`; never disable TLS verification.
+- 2026-12-10: the code tolerates running before the migration (falls back to the old columns),
+  but address, phone and email tracking only work once it is applied.
+- 2026-12-11: **order page `/commande` before Stripe.** The client found that checkout “asked
+  for nothing” and went straight to Stripe. The buyer now gives email, first and last name, phone
+  and delivery address on the site (`features/cart/checkout-details.ts`, one zod schema for the
+  form and `/api/checkout`); the order row is created with them, Stripe gets `customer_email`
+  (prefilled, locked) and `payment_intent_data.shipping` (address and phone show on the payment
+  in the Stripe dashboard), and no longer asks for address or phone itself. The webhook only fills
+  fields the order still has blank, so the recipient typed on the site wins over the cardholder.
+  The form is kept in `sessionStorage`, so returning from Stripe doesn't empty it. Verified end to
+  end in Stripe test mode on 2026-12-11 (order saved, payment, merchant and buyer emails).
 
 ## CUJs covered
 

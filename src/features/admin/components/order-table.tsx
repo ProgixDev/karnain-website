@@ -21,6 +21,7 @@ export function OrderTable({ orders }: { orders: readonly Order[] }) {
         <tr className="border-b text-left">
           <th className={th}>Date</th>
           <th className={th}>Client</th>
+          <th className={th}>Ville</th>
           <th className={th}>Articles</th>
           <th className={th}>Total</th>
           <th className={th}>Statut</th>
@@ -37,11 +38,19 @@ export function OrderTable({ orders }: { orders: readonly Order[] }) {
             <td className="text-muted-foreground py-3">
               {order.customerName || order.email || "—"}
             </td>
+            <td className="text-muted-foreground py-3">{order.shippingCity || "—"}</td>
             <td className="text-muted-foreground py-3">
               {order.items.reduce((count, item) => count + item.quantity, 0)}
             </td>
             <td className="py-3">{formatEur(order.totalEur)}</td>
-            <td className="py-3">{ORDER_STATUS_LABEL[order.status]}</td>
+            <td className="py-3">
+              {ORDER_STATUS_LABEL[order.status]}
+              {order.status === "paid" &&
+              order.tracksNotifications &&
+              (!order.merchantNotifiedAt || order.notifyError) ? (
+                <span className="text-destructive ml-2 text-xs">· e-mail non envoyé</span>
+              ) : null}
+            </td>
           </tr>
         ))}
       </tbody>
