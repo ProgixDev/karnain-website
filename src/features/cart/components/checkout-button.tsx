@@ -1,21 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
+import Link from "next/link";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { useCartStore } from "../provider";
 import { useI18n } from "@/components/i18n/i18n-provider";
 
 /**
- * Bag → checkout. Asks `/api/checkout` whether online checkout is live (no secret reaches the
- * client). When live, posts the bag and redirects to the Stripe Checkout Session; otherwise the
- * button stays disabled with the “paiement bientôt” note.
+ * Bag → order page. Asks `/api/checkout` whether online checkout is live (no secret reaches the
+ * client). When live, leads to `/commande`, where the buyer gives their details before paying;
+ * otherwise the button stays disabled with the “paiement bientôt” note.
  */
 export function CheckoutButton() {
   const lines = useCartStore((state) => state.lines);
   const [enabled, setEnabled] = useState<boolean | null>(null);
-  const [pending, setPending] = useState(false);
-  const [unavailable, setUnavailable] = useState(false);
-  const { dict, locale } = useI18n();
+  const { dict, href } = useI18n();
   const t = dict.cart;
 
   useEffect(() => {
@@ -33,31 +33,6 @@ export function CheckoutButton() {
     };
   }, []);
 
-  async function onCheckout() {
-    setPending(true);
-    setUnavailable(false);
-    try {
-      const response = await fetch("/api/checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          items: lines.map((line) => ({ slug: line.slug, quantity: line.quantity })),
-          locale,
-        }),
-      });
-      const data: { url?: string } = await response.json();
-      if (data.url) {
-        window.location.href = data.url;
-        return;
-      }
-      setUnavailable(true);
-    } catch {
-      setUnavailable(true);
-    } finally {
-      setPending(false);
-    }
-  }
-
   if (enabled !== true) {
     return (
       <>
@@ -73,17 +48,17 @@ export function CheckoutButton() {
 
   return (
     <>
-      <Button
-        size="lg"
-        onClick={onCheckout}
-        disabled={pending || lines.length === 0}
-        className="label-eyebrow h-12 w-full"
+      <Link
+        href={href("/commande")}
+        aria-disabled={lines.length === 0}
+        className={cn(
+          buttonVariants({ size: "lg" }),
+          "label-eyebrow h-12 w-full",
+          lines.length === 0 && "pointer-events-none opacity-50",
+        )}
       >
-        {pending ? t.checkoutPending : t.checkout}
-      </Button>
-      {unavailable ? (
-        <p className="text-muted-foreground text-center text-xs">{t.checkoutSoon}</p>
-      ) : null}
+        {t.checkout}
+      </Link>
     </>
   );
 }

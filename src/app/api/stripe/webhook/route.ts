@@ -46,21 +46,39 @@ export async function POST(request: Request) {
   const delivery = deliveryFromSession(session);
 
   /**
-   * Records who paid and where the bottle goes. The delivery columns arrive with the 2026-12-10
-   * migration; if this code runs before the migration, the combined write fails, so the buyer's
-   * name and email are written on their own rather than lost with it. Payment status never
-   * depends on this succeeding.
+   * Records who paid and where the bottle goes. Since the order page, the order row already holds
+   * what the buyer typed (email, name, phone, address), and that wins: Stripe's `name` is the
+   * cardholder, who may not be the recipient. So the session only fills what is still blank —
+   * which covers orders created before the order page, and the pre-migration fallback.
+   * Payment status never depends on this succeeding.
    */
   async function recordBuyer(): Promise<void> {
-    if (hasDelivery(delivery)) {
-      const { error } = await supabase
+    const { data: current, error: readError } = await supabase
+      .from("orders")
+      .select("email, customer_name, phone, shipping_line1")
+      .eq("id", orderId!)
+      .maybeSingle();
+    if (readError) {
+      // Pre-migration: `phone`/`shipping_line1` don't exist yet. Fall back to the buyer columns.
+      const { data: basic } = await supabase
         .from("orders")
-        .update({ ...buyer, ...delivery })
-        .eq("id", orderId!);
-      if (!error) return;
-      console.error("[webhook] delivery details not saved:", error.message);
+        .select("email, customer_name")
+        .eq("id", orderId!)
+        .maybeSingle();
+      const patch = fillBlanks(basic ?? {}, buyer);
+      if (Object.keys(patch).length) await supabase.from("orders").update(patch).eq("id", orderId!);
+      return;
     }
-    await supabase.from("orders").update(buyer).eq("id", orderId!);
+    const patch: Record<string, string | null> = fillBlanks(current ?? {}, buyer);
+    if (!current?.phone && delivery.phone) patch.phone = delivery.phone;
+    if (!current?.shipping_line1 && hasDelivery(delivery)) {
+      for (const [key, value] of Object.entries(delivery)) {
+        if (key !== "phone") patch[key] = value;
+      }
+    }
+    if (!Object.keys(patch).length) return;
+    const { error } = await supabase.from("orders").update(patch).eq("id", orderId!);
+    if (error) console.error("[webhook] buyer details not saved:", error.message);
   }
 
   switch (event.type) {
@@ -122,4 +140,16 @@ async function markPaid(orderId: string): Promise<void> {
       await sendOrderNotifications(orderId);
     });
   }
+}
+
+/** The buyer fields from Stripe that the order doesn't already have. */
+function fillBlanks(
+  current: { email?: string | null; customer_name?: string | null },
+  buyer: { email: string; customer_name: string },
+): Record<string, string> {
+  const patch: Record<string, string> = {};
+  if (!current.email?.trim() && buyer.email) patch.email = buyer.email;
+  if (!current.customer_name?.trim() && buyer.customer_name)
+    patch.customer_name = buyer.customer_name;
+  return patch;
 }
